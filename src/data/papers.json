@@ -1,14 +1,16 @@
 [
   {
     "slug": "stresstalk",
+    "bibkey": "fu2026stresstalk",
     "title": "StressTalk: Designing and Evaluating a Sensing-Guided Conversational System for Understanding Daily Stress",
     "authors": "Shihan Fu, Ha Le, Akshat Choube, Srinidhi Rajaraman, Jiachen Li, Jixin Li, Vedant Das Swain, Varun Mishra",
-    "venue": "Under review",
+    "venue": "arXiv preprint (2026)",
     "category": "health-wellbeing",
     "image": "StressTalk.png",
     "imageAlt": "A day with StressTalk: a morning check-in, passive sensing, multi-agent sensemaking, and an evening check-in",
     "video": "https://youtu.be/tnEm7Eof304",
-    "featured": true
+    "featured": true,
+    "url": "https://arxiv.org/abs/2612.00283"
   },
   {
     "slug": "llm-agent-meets-agentic-ai",
