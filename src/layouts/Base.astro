@@ -108,9 +108,116 @@ const version = Date.now().toString(36);
         background: #333;
         border-color: #333;
       }
+
+      /* Co-author links in author lists, with a hover card for some (see src/data/people.ts) */
+      a.person {
+        position: relative;
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: rgba(85, 85, 85, 0.35);
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+        transition: color 0.15s, text-decoration-color 0.15s;
+      }
+
+      a.person:hover,
+      a.person:focus-visible {
+        color: #5e57a6;
+        text-decoration-color: currentColor;
+      }
+
+      .person-card {
+        position: absolute;
+        bottom: calc(100% + 10px);
+        left: 50%;
+        z-index: 30;
+        display: flex;
+        gap: 10px;
+        width: max-content;
+        max-width: 250px;
+        padding: 11px 13px;
+        font-size: 13px;
+        font-weight: 400;
+        line-height: 1.4;
+        text-align: left;
+        color: #444;
+        white-space: normal;
+        background: #fff;
+        border: 1px solid #e6e1da;
+        border-radius: 14px;
+        box-shadow: 0 12px 30px rgba(20, 33, 61, 0.14);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translate(calc(-50% + var(--shift, 0px)), 6px);
+        transition: opacity 0.18s, transform 0.18s, visibility 0.18s;
+      }
+
+      .person-card::after {
+        content: '';
+        position: absolute;
+        top: 100%;
+        left: 50%;
+        width: 10px;
+        height: 10px;
+        background: #fff;
+        border-right: 1px solid #e6e1da;
+        border-bottom: 1px solid #e6e1da;
+        transform: translate(calc(-50% - var(--shift, 0px)), -5px) rotate(45deg);
+      }
+
+      a.person:hover .person-card,
+      a.person:focus-visible .person-card {
+        opacity: 1;
+        visibility: visible;
+        transform: translate(calc(-50% + var(--shift, 0px)), 0);
+      }
+
+      .person-card-ico {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 30px;
+        height: 30px;
+        color: #5e57a6;
+        background: #efedfb;
+        border-radius: 50%;
+      }
+
+      .person-card-body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .person-card-body b {
+        font-weight: 600;
+        color: #1f2537;
+      }
+
+      @media (hover: none) {
+        .person-card {
+          display: none;
+        }
+      }
     </style>
   </head>
   <body>
     <slot />
+    <script>
+      // Keep co-author hover cards inside the window when a name sits near an edge
+      const place = (e: Event) => {
+        const link = (e.target as Element).closest?.('a.person.has-card');
+        const card = link?.querySelector<HTMLElement>('.person-card');
+        if (!link || !card) return;
+        const r = link.getBoundingClientRect();
+        const w = card.offsetWidth;
+        const left = r.left + r.width / 2 - w / 2;
+        const clamped = Math.min(Math.max(left, 12), window.innerWidth - 12 - w);
+        card.style.setProperty('--shift', `${clamped - left}px`);
+      };
+      document.addEventListener('pointerover', place);
+      document.addEventListener('focusin', place);
+    </script>
   </body>
 </html>

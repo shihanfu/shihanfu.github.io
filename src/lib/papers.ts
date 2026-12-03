@@ -1,4 +1,5 @@
 import data from '../data/papers.json';
+import { people, cardIcon } from '../data/people';
 
 export interface Paper {
   slug: string;
@@ -27,8 +28,22 @@ export const categoryTags: Record<string, string> = {
   'everyday-decision': '#human-ai',
 };
 
-// Bold my name (including an equal-contribution asterisk) in the author list
-export const authorsHtml = (paper: Paper) => paper.authors.replace(/Shihan Fu\*?/, (m) => `<strong>${m}</strong>`);
+// One co-author name as a link to their homepage, with an optional hover card
+function personHtml(name: string) {
+  const p = people[name];
+  if (!p) return name;
+  const card = p.card
+    ? `<span class="person-card" role="tooltip"><span class="person-card-ico">${cardIcon(p.card.icon)}</span>` +
+      `<span class="person-card-body"><b>${p.card.title}</b><span>${p.card.text}</span></span></span>`
+    : '';
+  return `<a class="person${p.card ? ' has-card' : ''}" href="${p.url}" target="_blank" rel="noopener">${name}${card}</a>`;
+}
+
+const peoplePattern = new RegExp(`\\b(${Object.keys(people).join('|')})\\b`, 'g');
+
+// Bold my name (including an equal-contribution asterisk) and link known co-authors
+export const authorsHtml = (paper: Paper) =>
+  paper.authors.replace(/Shihan Fu\*?/, (m) => `<strong>${m}</strong>`).replace(peoplePattern, (m) => personHtml(m));
 
 // Publisher links derived from the paper URL (arXiv abs page or ACM DOI)
 export function paperLinks(paper: Paper) {
