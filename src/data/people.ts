@@ -25,11 +25,11 @@ export const people: Record<string, Person> = {
   },
   'Akshat Choube': {
     url: 'https://akshat3011.github.io/',
-    card: { icon: 'labmate', title: 'Lab senior · mentor', text: 'Patient with every half-baked idea, and always in my corner.' },
+    card: { icon: 'labmate', title: 'Lab mate', text: 'Patient with every half-baked idea, and always in my corner.' },
   },
   'Jiachen Li': {
     url: 'https://www.jiachen-li.com/',
-    card: { icon: 'labmate', title: 'Lab senior · mentor', text: 'Generous with time and advice, the senior everyone hopes to have.' },
+    card: { icon: 'labmate', title: 'Lab mate', text: 'Generous with time and advice, the senior everyone hopes to have.' },
   },
   'Vedant Das Swain': {
     url: 'https://vedantdasswain.com/',
