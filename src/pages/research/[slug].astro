@@ -5,6 +5,7 @@ import Header from '../../components/Header.astro';
 import Footer from '../../components/Footer.astro';
 import { type Paper, papers, authorsHtml, categoryTags, paperLinks, relatedPapers, youtubeId } from '../../lib/papers';
 import { getBibtex } from '../../lib/bibtex';
+import StressTalkStory from '../../components/stresstalk/StressTalkStory.astro';
 
 export function getStaticPaths() {
   return papers.map((paper) => ({ params: { slug: paper.slug }, props: { paper } }));
@@ -20,12 +21,14 @@ const { pdfUrl, linkLabel } = paperLinks(paper);
 const bibtex = getBibtex(paper.bibkey);
 const related = relatedPapers(paper);
 const videoId = youtubeId(paper.video);
+// Papers with a hand-built interactive page body
+const custom = paper.slug === 'stresstalk';
 ---
 
 <Base title={`${paper.title} | Shihan Fu`}>
   <Header />
 
-  <main class="container paper-page">
+  <main class:list={['container paper-page', { 'is-wide': custom }]}>
     <a class="back" href="/research">← All research</a>
 
     <p class="eyebrow">{paper.venue}<span>{categoryTags[paper.category]}</span></p>
@@ -44,9 +47,13 @@ const videoId = youtubeId(paper.video);
       {bibtex && <a class="pill" href="#cite">Cite</a>}
     </div>
 
-    <figure class="figure">
-      <img src={`/assets/papers/${paper.image}`} alt={paper.imageAlt} />
-    </figure>
+    {custom ? (
+      <StressTalkStory tldr={entry.data.tldr} abstract={entry.data.abstract} image={paper.image} imageAlt={paper.imageAlt} />
+    ) : (
+      <figure class="figure">
+        <img src={`/assets/papers/${paper.image}`} alt={paper.imageAlt} />
+      </figure>
+    )}
 
     {videoId && (
       <section id="video" class="video">
@@ -61,11 +68,11 @@ const videoId = youtubeId(paper.video);
       </section>
     )}
 
-    {entry.data.tldr && (
+    {!custom && entry.data.tldr && (
       <p class="tldr"><span>TL;DR</span>{entry.data.tldr}</p>
     )}
 
-    {hasWriteUp ? (
+    {custom ? null : hasWriteUp ? (
       <article class="prose">
         <Content />
       </article>
@@ -76,7 +83,7 @@ const videoId = youtubeId(paper.video);
       </section>
     )}
 
-    {hasWriteUp && (
+    {!custom && hasWriteUp && (
       <details class="abstract">
         <summary>Abstract</summary>
         <p>{entry.data.abstract}</p>
@@ -124,6 +131,15 @@ const videoId = youtubeId(paper.video);
     max-width: 880px;
     padding-top: 40px;
     padding-bottom: 60px;
+  }
+
+  .paper-page.is-wide {
+    max-width: 1120px;
+  }
+
+  .paper-page.is-wide .video {
+    max-width: 880px;
+    margin: 40px auto;
   }
 
   .back {

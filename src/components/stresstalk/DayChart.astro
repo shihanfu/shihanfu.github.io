@@ -1,0 +1,612 @@
+---
+// Alex's day as StressTalk sees it: the watch signal with potential stress
+// episodes boxed in red dashes, the quiet period in amber, and the inferred
+// story of the day underneath. Everything is clickable; nothing animates on its own.
+import { START, END, THRESH, curve, pct, stressAt, hrAt, contexts, moments } from './day';
+import { icon } from './icons';
+
+const W = 1000;
+const H = 260;
+const HR = { top: 14, h: 58 };
+const ST = { top: 96, h: 100 };
+const CTX = { top: 214, h: 24 };
+const threshY = ST.top + (1 - THRESH) * ST.h;
+const hrPath = curve(hrAt, START, END, W, HR.h, 52, 118);
+const stPath = curve(stressAt, START, END, W, ST.h, 0, 1);
+const xv = (t: number) => ((t - START) / (END - START)) * W;
+const yp = (y: number) => `${(y / H) * 100}%`;
+const hours = Array.from({ length: END - START + 1 }, (_, i) => START + i);
+const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h >= 12 ? 'p' : 'a'}`;
+const spans = moments.filter((m) => m.from !== undefined);
+const points = moments.filter((m) => m.from === undefined);
+---
+
+<div class="dc" data-daychart>
+  <div class="dc-card">
+    <div class="legend">
+      <span><i class="lg-hr"></i>Heart rate</span>
+      <span><i class="lg-st"></i>Stress probability</span>
+      <span><i class="lg-th"></i>Alex’s personal threshold</span>
+      <span><i class="lg-ep"></i>Possible stress</span>
+      <span><i class="lg-q"></i>Quiet period</span>
+    </div>
+
+    <div class="chart">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="dc-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--st-brand)" stop-opacity="0.22" />
+            <stop offset="1" stop-color="var(--st-brand)" stop-opacity="0.02" />
+          </linearGradient>
+          <clipPath id="dc-above"><rect x="0" y="0" width={W} height={threshY} /></clipPath>
+        </defs>
+        {hours.map((h) => <line class="grid" x1={xv(h)} x2={xv(h)} y1="0" y2={CTX.top + CTX.h} />)}
+        <g transform={`translate(0 ${HR.top})`}><path class="hr" d={hrPath} /></g>
+        <g transform={`translate(0 ${ST.top})`}>
+          <path d={`${stPath}L${W},${ST.h}L0,${ST.h}Z`} fill="url(#dc-fill)" />
+        </g>
+        <g clip-path="url(#dc-above)">
+          <g transform={`translate(0 ${ST.top})`}><path class="over" d={`${stPath}L${W},${ST.h}L0,${ST.h}Z`} /></g>
+        </g>
+        <g transform={`translate(0 ${ST.top})`}><path class="st" d={stPath} /></g>
+        <line class="th" x1="0" x2={W} y1={threshY} y2={threshY} />
+        {contexts.map((c) => (
+          <rect class={`ctx ctx-${c.name.toLowerCase()}`} x={xv(c.from) + 1.5} y={CTX.top} width={xv(c.to) - xv(c.from) - 3} height={CTX.h} />
+        ))}
+      </svg>
+
+      <span class="track" style={`top:${yp(HR.top - 12)}`}>Heart rate</span>
+      <span class="track" style={`top:${yp(ST.top - 14)}`}>Stress probability</span>
+      {contexts.filter((c) => c.to - c.from >= 1).map((c) => (
+        <span class="ctx-label" style={`left:${pct((c.from + c.to) / 2)}%; top:${yp(CTX.top + CTX.h / 2)}`}>{c.name}</span>
+      ))}
+
+      {spans.map((m) => (
+        <button
+          type="button"
+          class={`band band-${m.tone === 'quiet' ? 'quiet' : 'ep'}`}
+          data-key={m.key}
+          style={`left:${pct(m.from!)}%; width:${pct(m.to!) - pct(m.from!)}%; bottom:${yp(H - (CTX.top - 6))}`}
+          aria-label={`${m.time}: ${m.kind}${m.label ? `, ${m.label}` : ''}`}
+        >
+          <span class="band-tag">{m.tone === 'quiet' ? 'quiet' : m.time.replace(/ (AM|PM)$/, '')}</span>
+        </button>
+      ))}
+      {points.map((m) => (
+        <button type="button" class="pt" data-key={m.key} style={`left:${pct(m.t)}%; top:${yp(CTX.top + CTX.h / 2)}`} aria-label={`${m.time}: ${m.kind}`}>
+          <span></span>
+        </button>
+      ))}
+    </div>
+
+    <div class="axis">
+      {hours.map((h) => <span class={h % 2 ? 'odd' : ''} style={`left:${pct(h)}%`}>{hourLabel(h)}</span>)}
+    </div>
+  </div>
+
+  <p class="rail-title"><Fragment set:html={icon('sparkles', 15)} />What StressTalk infers about Alex’s day <small>tap any moment</small></p>
+  <ol class="rail">
+    {moments.map((m) => (
+      <li>
+        <button type="button" class={`dcard tone-${m.tone}`} data-key={m.key}>
+          <span class="dcard-top">
+            <span class="dcard-ico" set:html={icon(m.icon, 15)} />
+            <span class="dcard-time">{m.time}</span>
+          </span>
+          <span class="dcard-kind">{m.kind}</span>
+          {m.label && <span class="dcard-label">{m.label}</span>}
+          <span class="dcard-text">{m.text}</span>
+        </button>
+      </li>
+    ))}
+  </ol>
+
+  <div class="drawer" data-drawer aria-live="polite"></div>
+</div>
+
+<script>
+  import { moments } from './day';
+  import { BOT, icon } from './icons';
+
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+  document.querySelectorAll<HTMLElement>('[data-daychart]').forEach((root) => {
+    const drawer = root.querySelector<HTMLElement>('[data-drawer]')!;
+
+    function select(key: string, scrollCard = false) {
+      const m = moments.find((x) => x.key === key)!;
+      root.querySelectorAll<HTMLElement>('[data-key]').forEach((el) => el.classList.toggle('is-sel', el.dataset.key === key));
+      root.classList.toggle('has-sel', true);
+      if (scrollCard) {
+        const card = root.querySelector<HTMLElement>(`.dcard[data-key="${key}"]`);
+        card?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+      drawer.dataset.tone = m.tone;
+      drawer.innerHTML = `
+        <div class="dr-evidence">
+          <span class="dr-kicker">What the sensors and morning chat say</span>
+          <div class="evidence">${m.evidence.map((e) => `<span>${icon(e.icon, 14)}${esc(e.text)}</span>`).join('')}</div>
+        </div>
+        <div class="dr-tonight">
+          <span class="dr-kicker">${icon('moon', 14)} Tonight’s check-in</span>
+          ${m.tonight
+            ? `<div class="dr-q"><span class="bot">${BOT}</span><p>${esc(m.tonight)}</p></div>`
+            : `<p class="dr-skip">${esc(m.skip ?? '')}</p>`}
+        </div>`;
+    }
+
+    root.querySelectorAll<HTMLElement>('[data-key]').forEach((el) =>
+      el.addEventListener('click', () => select(el.dataset.key!, !el.classList.contains('dcard'))),
+    );
+    select('talk');
+  });
+</script>
+
+<style>
+  .dc-card {
+    padding: 20px 24px 14px;
+    background: #fff;
+    border-radius: 24px;
+    box-shadow: 0 12px 32px rgba(20, 33, 61, 0.06);
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin-bottom: 16px;
+    font-size: 12.5px;
+    color: var(--st-ink-soft);
+  }
+
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .legend i {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    border-radius: 3px;
+  }
+
+  .lg-hr { height: 2px !important; background: #ff8095; }
+  .lg-st { height: 3px !important; background: var(--st-brand); }
+  .lg-th { height: 0 !important; border-top: 2px dashed var(--st-stress); }
+  .lg-ep { border: 1.5px dashed var(--st-stress); background: rgba(229, 72, 77, 0.08); }
+  .lg-q { border: 1.5px dashed var(--st-amber); background: rgba(201, 122, 18, 0.08); }
+
+  .chart {
+    position: relative;
+    height: 280px;
+  }
+
+  .chart svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .chart path,
+  .chart line,
+  .chart rect {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .grid { stroke: #f0f1f5; }
+  .hr { fill: none; stroke: #ff8095; stroke-width: 1.4; stroke-linejoin: round; }
+  .st { fill: none; stroke: var(--st-brand); stroke-width: 2.2; stroke-linejoin: round; }
+  .over { fill: var(--st-stress); opacity: 0.32; }
+  .th { stroke: var(--st-stress); stroke-dasharray: 5 4; stroke-opacity: 0.75; }
+  .ctx { rx: 6px; }
+  .ctx-home { fill: #e4ecf9; }
+  .ctx-commute { fill: #fbe9cf; }
+  .ctx-lab { fill: #ebe7fb; }
+  .ctx-dinner { fill: #dcf2e6; }
+
+  .track {
+    position: absolute;
+    right: 0;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--st-muted);
+    pointer-events: none;
+  }
+
+  .ctx-label {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--st-ink-soft);
+    pointer-events: none;
+  }
+
+  /* dashed boxes around episodes and the quiet period */
+  .band {
+    --c: var(--st-stress);
+    position: absolute;
+    top: 2px;
+    padding: 0;
+    background: color-mix(in srgb, var(--c) 6%, transparent);
+    border: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+  }
+
+  .band-quiet {
+    --c: var(--st-amber);
+  }
+
+  .band:hover {
+    background: color-mix(in srgb, var(--c) 13%, transparent);
+  }
+
+  .band.is-sel {
+    background: color-mix(in srgb, var(--c) 14%, transparent);
+    border: 2px dashed var(--c);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 12%, transparent);
+  }
+
+  .band-tag {
+    position: absolute;
+    top: -11px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 1px 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--c);
+    background: #fff;
+    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+    border-radius: 999px;
+  }
+
+  .band.is-sel .band-tag {
+    color: #fff;
+    background: var(--c);
+  }
+
+  .pt {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .pt span {
+    position: absolute;
+    inset: 8px;
+    background: #fff;
+    border: 2px solid var(--st-ink-soft);
+    border-radius: 50%;
+    transition: all 0.2s;
+  }
+
+  .pt:hover span,
+  .pt.is-sel span {
+    inset: 6px;
+    background: var(--st-ink);
+    border-color: var(--st-ink);
+  }
+
+  .axis {
+    position: relative;
+    height: 20px;
+    margin-top: 6px;
+  }
+
+  .axis span {
+    position: absolute;
+    transform: translateX(-50%);
+    font-family: var(--st-mono);
+    font-size: 11px;
+    color: var(--st-muted);
+  }
+
+  .axis span:first-child { transform: none; }
+  .axis span:last-child { transform: translateX(-100%); }
+
+  /* ---------- inferred timeline ---------- */
+  .rail-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin: 30px 0 12px;
+    font-family: var(--st-mono);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--st-brand);
+  }
+
+  .rail-title small {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12.5px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--st-muted);
+  }
+
+  .rail {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 14px 0 6px;
+  }
+
+  .rail::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    right: 8px;
+    border-top: 2px dotted #d6d3e6;
+  }
+
+  .rail li {
+    position: relative;
+    list-style: none;
+  }
+
+  .dcard {
+    --c: #7b8296;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    padding: 14px 13px 13px;
+    font: inherit;
+    line-height: 1.4;
+    text-align: left;
+    background: #fff;
+    border: 1.5px solid transparent;
+    border-radius: 14px;
+    cursor: pointer;
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+  }
+
+  .dcard::before {
+    content: '';
+    position: absolute;
+    top: -14px;
+    left: 16px;
+    width: 10px;
+    height: 10px;
+    background: #fff;
+    border: 2px solid var(--c);
+    border-radius: 50%;
+  }
+
+  .dcard:hover {
+    transform: translateY(-2px);
+  }
+
+  .dcard.is-sel {
+    border-color: var(--c);
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--c) 18%, transparent);
+  }
+
+  .dcard.is-sel::before {
+    background: var(--c);
+  }
+
+  .dcard.tone-stress { --c: var(--st-stress); }
+  .dcard.tone-calm { --c: var(--st-calm); }
+  .dcard.tone-unsure { --c: #6b7388; }
+  .dcard.tone-quiet { --c: var(--st-amber); }
+  .dcard.tone-info { --c: #7b8296; }
+
+  .dcard-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dcard-ico {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--c);
+    background: color-mix(in srgb, var(--c) 12%, #fff);
+    border-radius: 7px;
+  }
+
+  .dcard-time {
+    font-family: var(--st-mono);
+    font-size: 11.5px;
+    line-height: 1;
+    color: var(--st-muted);
+  }
+
+  .dcard-kind {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--st-ink);
+  }
+
+  .dcard-label {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 5px;
+    margin: 2px 0 4px;
+    padding: 3px 9px 3px 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--c);
+    background: color-mix(in srgb, var(--c) 10%, #fff);
+    border-radius: 10px;
+  }
+
+  .dcard-label::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    background: var(--c);
+    border-radius: 50%;
+  }
+
+  .dcard-text {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--st-ink-soft);
+  }
+
+  /* ---------- drawer ---------- */
+  .drawer {
+    --c: var(--st-brand);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    margin-top: 14px;
+    padding: 18px 22px;
+    background: #fff;
+    border-radius: 18px;
+    border-left: 4px solid var(--c);
+  }
+
+  .drawer[data-tone='stress'] { --c: var(--st-stress); }
+  .drawer[data-tone='calm'] { --c: var(--st-calm); }
+  .drawer[data-tone='unsure'] { --c: #6b7388; }
+  .drawer[data-tone='quiet'] { --c: var(--st-amber); }
+  .drawer[data-tone='info'] { --c: #7b8296; }
+
+  .drawer :global(.dr-kicker) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+    color: var(--st-muted);
+  }
+
+  .drawer :global(.evidence) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .drawer :global(.evidence span) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    font-size: 13px;
+    color: var(--st-ink-soft);
+    background: #f4f5f8;
+    border-radius: 999px;
+  }
+
+  .drawer :global(.dr-q) {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .drawer :global(.dr-q .bot) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    background: #ddd6fb;
+    border-radius: 50%;
+  }
+
+  .drawer :global(.dr-q .bot svg) {
+    width: 72%;
+    height: 72%;
+    fill: #8a6bb7;
+  }
+
+  .drawer :global(.dr-q p) {
+    margin: 0;
+    padding: 9px 13px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--st-ink);
+    background: #eef0f5;
+    border-radius: 16px 16px 16px 5px;
+  }
+
+  .drawer :global(.dr-skip) {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--st-muted);
+  }
+
+  @media (max-width: 1000px) {
+    .rail {
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
+      padding-bottom: 10px;
+    }
+
+    .rail::-webkit-scrollbar {
+      display: none;
+    }
+
+    .rail li {
+      flex: 0 0 180px;
+      scroll-snap-align: center;
+    }
+
+    .rail::before {
+      right: auto;
+      width: calc(7 * 190px);
+    }
+  }
+
+  @media (max-width: 700px) {
+    .dc-card {
+      padding: 16px 14px 10px;
+      border-radius: 18px;
+    }
+
+    .chart {
+      height: 230px;
+    }
+
+    .axis span.odd {
+      display: none;
+    }
+
+    .track {
+      display: none;
+    }
+
+    .band-tag {
+      font-size: 9.5px;
+      padding: 0 5px;
+    }
+
+    .drawer {
+      grid-template-columns: 1fr;
+      gap: 16px;
+      padding: 16px;
+    }
+  }
+</style>

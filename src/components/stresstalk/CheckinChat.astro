@@ -1,0 +1,999 @@
+---
+// A check-in you can take part in: no typing, just pick one of the dashed reply
+// options and tap send. Beside the phone, the context StressTalk keeps (morning)
+// or draws on (evening) fills in as the conversation goes.
+import { BOT, icon } from './icons';
+import { morningSlots, evening } from './day';
+
+interface Props {
+  which: 'morning' | 'evening';
+}
+
+const { which } = Astro.props;
+const ctxTime: Record<string, string> = { plan: '2 PM plan', talk: '2:35 PM', dinner: '7:06 PM', quiet: '11 AM – 2 PM' };
+---
+
+<div class={`cc cc-${which}`} data-checkin={which}>
+  <div class="cc-phone">
+    <div class="phone">
+      <div class="screen">
+        <div class="notch"></div>
+        <div class="phone-head">
+          <span class="bot bot-lg" set:html={BOT} />
+          <span class="phone-title">
+            <b>StressTalk Chat</b>
+            <small data-status>{which === 'morning' ? 'Morning check-in · 9:00 AM' : 'Evening check-in · 8:30 PM'}</small>
+          </span>
+        </div>
+        <div class="chat" data-chat aria-live="polite"></div>
+        <div class="replies" data-replies></div>
+        <div class="composer">
+          <span class="composer-hint" data-hint>Tap a reply above</span>
+          <button type="button" class="send" data-send disabled aria-label="Send reply" set:html={icon('send', 16)} />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cc-side">
+    {which === 'morning' ? (
+      <>
+        <p class="side-kicker"><Fragment set:html={icon('sparkles', 15)} />What StressTalk keeps from this chat</p>
+        <p class="side-sub">Background context for making sense of the day. Dashed slots fill in as Alex answers.</p>
+        <ul class="slots">
+          {morningSlots.map((s) => (
+            <li class="slot" data-slot={s.key}>
+              <span class="slot-ico" set:html={icon(s.icon, 17)} />
+              <span class="slot-body">
+                <span class="slot-label">{s.label}</span>
+                {s.known && <span class="slot-known"><Fragment set:html={icon('calendar', 13)} />{s.known}<em>from calendar</em></span>}
+                <span class="slot-value" data-slot-value>waiting for Alex…</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <a class="handoff" href="#day" data-handoff>
+          <span class="h-wait">Finish the chat to hand these notes to the AI.</span>
+          <span class="h-done">Notes handed to the AI. See Alex’s day</span>
+          <span class="h-arrow" set:html={icon('arrow', 16)} />
+        </a>
+      </>
+    ) : (
+      <>
+        <p class="side-kicker"><Fragment set:html={icon('sparkles', 15)} />Why StressTalk is asking</p>
+        <div class="why" data-why>
+          <p class="why-empty">The context behind each question shows up here.</p>
+        </div>
+        <p class="side-kicker told-kicker"><Fragment set:html={icon('message', 15)} />What Alex tells us</p>
+        <ul class="told">
+          {evening.turns.map((t, i) => (
+            <li class="told-row" data-told={i}>
+              <span class="told-time">{ctxTime[t.ctx!]}{i === 2 ? ' · follow-up' : ''}</span>
+              <span class="told-value" data-told-value>not asked yet</span>
+            </li>
+          ))}
+        </ul>
+      </>
+    )}
+  </div>
+</div>
+
+<script>
+  import { morning, evening, morningSlots, moment, spark, type Turn, type Option } from './day';
+  import { BOT, icon } from './icons';
+
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const MAP = `<div class="map"><svg viewBox="0 0 220 96" aria-hidden="true">
+    <path d="M0 22H220M0 58H220M0 86H220M44 0V96M128 0V96M190 0V96" stroke="#fff" stroke-width="7"/>
+    <path class="route" d="M14 84L44 76V58H128V26L160 20" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="160" cy="20" r="11" class="pin-halo"/><circle cx="160" cy="20" r="5.5" class="pin"/></svg>
+    <span>Lab · 2:35 PM</span></div>`;
+
+  // Morning answers carry over to the evening "plans" card
+  const plans: Record<string, string> = {
+    calendar: 'Still on · slides behind',
+    feeling: 'Nervous about the Q&A',
+    plans: 'Dinner with a friend · excited',
+  };
+
+  function whyCard(ctx: string) {
+    if (ctx === 'plan') {
+      return `<div class="why-card tone-info is-new">
+        <div class="why-head"><span class="why-kind">${icon('sun', 14)} From this morning’s check-in</span></div>
+        <h4>Plans &amp; expectations</h4>
+        <ul class="why-plans">
+          <li>${icon('calendar', 14)}<span><b>2:00 PM · Lab presentation.</b> ${esc(plans.calendar)}; ${esc(plans.feeling.charAt(0).toLowerCase() + plans.feeling.slice(1))}.</span></li>
+          <li>${icon('pin', 14)}<span><b>Evening.</b> ${esc(plans.plans)}.</span></li>
+        </ul>
+      </div>`;
+    }
+    const m = moment(ctx);
+    return `<div class="why-card tone-${m.tone} is-new">
+      <div class="why-head">
+        <span class="why-kind">${icon(m.icon, 14)} ${esc(m.kind)} · ${esc(m.time)}</span>
+        ${m.label ? `<span class="why-label">${esc(m.label)}</span>` : ''}
+      </div>
+      ${spark(m.from!, m.to!, m.tone)}
+      <p>${esc(m.text)}</p>
+      <div class="evidence">${m.evidence.map((e) => `<span>${icon(e.icon, 13)}${esc(e.text)}</span>`).join('')}</div>
+    </div>`;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-checkin]').forEach((root) => {
+    const which = root.dataset.checkin as 'morning' | 'evening';
+    const script = which === 'morning' ? morning : evening;
+    const $ = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const chat = $('[data-chat]');
+    const replies = $('[data-replies]');
+    const send = $<HTMLButtonElement>('[data-send]');
+    const hint = $('[data-hint]');
+    const status = $('[data-status]');
+    const baseStatus = status.textContent!;
+
+    let step = 0; // index of the turn awaiting Alex's reply
+    let choice: Option | null = null;
+    let busy = false;
+    let started = false;
+
+    const scroll = () => chat.scrollTo({ top: chat.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+
+    function add(html: string) {
+      chat.insertAdjacentHTML('beforeend', html);
+      scroll();
+    }
+
+    function agentHtml(text: string, map = false) {
+      return `<div class="msg msg-agent is-new"><span class="bot">${BOT}</span><div class="stack">${map ? MAP : ''}<div class="bubble">${esc(text)}</div></div></div>`;
+    }
+
+    async function agentSays(text: string, map = false) {
+      busy = true;
+      status.textContent = 'typing…';
+      add(`<div class="msg msg-agent is-new" data-typing><span class="bot">${BOT}</span><div class="bubble dots"><i></i><i></i><i></i></div></div>`);
+      await wait(reduce ? 200 : 900 + Math.min(900, text.length * 9));
+      chat.querySelector('[data-typing]')?.remove();
+      add(agentHtml(text, map));
+      status.textContent = baseStatus;
+      busy = false;
+    }
+
+    function showOptions(turn: Turn) {
+      choice = null;
+      send.disabled = true;
+      hint.textContent = 'Tap a reply above';
+      replies.innerHTML = turn.options
+        .map((o, i) => `<button type="button" class="reply" data-opt="${i}">${esc(o.text)}</button>`)
+        .join('');
+      replies.querySelectorAll<HTMLButtonElement>('[data-opt]').forEach((b) =>
+        b.addEventListener('click', () => {
+          replies.querySelectorAll('.reply').forEach((x) => x.classList.toggle('is-picked', x === b));
+          choice = turn.options[Number(b.dataset.opt)];
+          send.disabled = false;
+          hint.textContent = 'Tap send';
+          send.focus({ preventScroll: true });
+        }),
+      );
+      // Show which slot this question fills (morning) or why it is asked (evening)
+      if (which === 'morning') {
+        root.querySelectorAll('[data-slot]').forEach((s) => s.classList.toggle('is-asking', s.getAttribute('data-slot') === turn.options[0].slot));
+      } else {
+        $('[data-why]').innerHTML = whyCard(turn.ctx!);
+        root.querySelectorAll('[data-told]').forEach((r) => r.classList.toggle('is-asking', r.getAttribute('data-told') === String(step)));
+      }
+    }
+
+    function record(o: Option) {
+      if (which === 'morning') {
+        const slot = root.querySelector<HTMLElement>(`[data-slot="${o.slot}"]`)!;
+        slot.classList.remove('is-asking');
+        slot.classList.add('is-filled');
+        slot.querySelector('[data-slot-value]')!.innerHTML = `${icon('check', 13)}${esc(o.value)}`;
+        if (o.slot && o.slot in plans) plans[o.slot] = o.value;
+      } else {
+        const row = root.querySelector<HTMLElement>(`[data-told="${step}"]`)!;
+        row.classList.remove('is-asking');
+        row.classList.add('is-filled');
+        row.dataset.tone = o.tone ?? 'info';
+        row.querySelector('[data-told-value]')!.textContent = o.value;
+      }
+    }
+
+    async function sendReply() {
+      if (!choice || busy) return;
+      const o = choice;
+      replies.innerHTML = '';
+      send.disabled = true;
+      hint.textContent = '';
+      add(`<div class="msg msg-user is-new"><div class="bubble">${esc(o.text)}</div></div>`);
+      record(o);
+      step++;
+      await wait(reduce ? 100 : 450);
+      if (step < script.turns.length) {
+        const turn = script.turns[step];
+        await agentSays(turn.agent, turn.map);
+        showOptions(turn);
+      } else {
+        await agentSays(script.end);
+        if (which === 'morning') root.querySelector('[data-handoff]')?.classList.add('is-on');
+        else $('[data-why]').innerHTML = `<div class="why-card tone-info is-new"><h4>That’s the day.</h4><p>Alex’s answers become stress self-reports. Over time, they also help StressTalk read Alex’s signals better.</p></div>`;
+        hint.textContent = 'Check-in complete';
+        replies.innerHTML = `<button type="button" class="reply replay">${icon('refresh', 14)} Start over</button>`;
+        replies.querySelector('.replay')!.addEventListener('click', reset);
+      }
+    }
+
+    async function start() {
+      if (started) return;
+      started = true;
+      const turn = script.turns[0];
+      await agentSays(turn.agent, turn.map);
+      showOptions(turn);
+    }
+
+    function reset() {
+      step = 0;
+      started = false;
+      chat.innerHTML = '';
+      replies.innerHTML = '';
+      root.querySelectorAll<HTMLElement>('[data-slot]').forEach((s) => {
+        s.classList.remove('is-filled', 'is-asking');
+        s.querySelector('[data-slot-value]')!.textContent = 'waiting for Alex…';
+      });
+      root.querySelector('[data-handoff]')?.classList.remove('is-on');
+      root.querySelectorAll<HTMLElement>('[data-told]').forEach((r) => {
+        r.classList.remove('is-filled', 'is-asking');
+        delete r.dataset.tone;
+        r.querySelector('[data-told-value]')!.textContent = 'not asked yet';
+      });
+      const why = root.querySelector('[data-why]');
+      if (why) why.innerHTML = '<p class="why-empty">The context behind each question shows up here.</p>';
+      start();
+    }
+
+    send.addEventListener('click', sendReply);
+
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            io.disconnect();
+            start();
+          }
+        },
+        { threshold: 0.35 },
+      );
+      io.observe(root);
+    } else {
+      start();
+    }
+  });
+
+  void morningSlots;
+</script>
+
+<style>
+  .cc {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 32px;
+    align-items: center;
+  }
+
+  .cc-evening {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .cc-evening .cc-phone {
+    order: 2;
+  }
+
+  /* ---------- phone ---------- */
+  .phone {
+    padding: 9px;
+    background: #1d2433;
+    border-radius: 42px;
+    box-shadow: 0 24px 60px rgba(20, 33, 61, 0.22);
+  }
+
+  .screen {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 600px;
+    overflow: hidden;
+    background: #fff;
+    border-radius: 34px;
+  }
+
+  .notch {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 92px;
+    height: 22px;
+    transform: translateX(-50%);
+    background: #1d2433;
+    border-radius: 14px;
+  }
+
+  .phone-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 40px 16px 12px;
+    border-bottom: 1px solid #eef0f4;
+  }
+
+  .phone-title {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+
+  .phone-title b {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--st-ink);
+  }
+
+  .phone-title small {
+    font-size: 11.5px;
+    color: var(--st-muted);
+  }
+
+  .bot,
+  .chat :global(.bot) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    background: #ddd6fb;
+    border-radius: 50%;
+  }
+
+  .bot-lg {
+    width: 36px;
+    height: 36px;
+  }
+
+  .bot :global(svg),
+  .chat :global(.bot svg) {
+    width: 72%;
+    height: 72%;
+    fill: #8a6bb7;
+  }
+
+  .chat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px 12px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .chat::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chat :global(.msg) {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .chat :global(.msg-user) {
+    justify-content: flex-end;
+  }
+
+  .chat :global(.stack) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 82%;
+  }
+
+  .chat :global(.bubble) {
+    max-width: 82%;
+    padding: 8px 12px;
+    font-size: 13.5px;
+    line-height: 1.42;
+    border-radius: 16px;
+  }
+
+  .chat :global(.stack .bubble) {
+    max-width: 100%;
+  }
+
+  .chat :global(.msg-agent .bubble) {
+    color: var(--st-ink);
+    background: #eef0f5;
+    border-bottom-left-radius: 5px;
+  }
+
+  .chat :global(.msg-user .bubble) {
+    color: #fff;
+    background: var(--st-brand);
+    border-bottom-right-radius: 5px;
+  }
+
+  .chat :global(.is-new) {
+    animation: msg-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  }
+
+  .chat :global(.dots) {
+    display: flex;
+    gap: 4px;
+    padding: 11px 13px;
+  }
+
+  .chat :global(.dots i) {
+    width: 6px;
+    height: 6px;
+    background: #8a91a3;
+    border-radius: 50%;
+    opacity: 0.4;
+    animation: dots 1s infinite;
+  }
+
+  .chat :global(.dots i:nth-child(2)) { animation-delay: 0.15s; }
+  .chat :global(.dots i:nth-child(3)) { animation-delay: 0.3s; }
+
+  @keyframes dots {
+    30% { opacity: 1; transform: translateY(-3px); }
+  }
+
+  .chat :global(.map) {
+    position: relative;
+    overflow: hidden;
+    background: #e6efe3;
+    border: 1px solid #e0e5dc;
+    border-radius: 12px;
+  }
+
+  .chat :global(.map svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .chat :global(.map .route) {
+    stroke: #2f5bd3;
+    stroke-dasharray: 300;
+    stroke-dashoffset: 300;
+    animation: route 1.6s 0.2s ease forwards;
+  }
+
+  .chat :global(.map .pin) { fill: var(--st-stress); stroke: #fff; stroke-width: 2.5; }
+  .chat :global(.map .pin-halo) { fill: var(--st-stress); opacity: 0.22; }
+
+  .chat :global(.map span) {
+    position: absolute;
+    left: 6px;
+    bottom: 5px;
+    padding: 1px 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--st-ink-soft);
+    background: #fff;
+    border-radius: 6px;
+  }
+
+  @keyframes route {
+    to { stroke-dashoffset: 0; }
+  }
+
+  /* ---------- reply options ---------- */
+  .replies {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 0 12px;
+  }
+
+  .replies:not(:empty) {
+    padding-top: 10px;
+    padding-bottom: 2px;
+    border-top: 1px solid #f1f2f6;
+  }
+
+  .replies :global(.reply) {
+    max-width: 88%;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--st-brand);
+    background: #fff;
+    border: 1.5px dashed color-mix(in srgb, var(--st-brand) 55%, transparent);
+    border-radius: 16px 16px 5px 16px;
+    cursor: pointer;
+    animation: msg-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .replies :global(.reply:nth-child(2)) {
+    animation-delay: 0.08s;
+  }
+
+  .replies :global(.reply:hover) {
+    background: var(--st-brand-soft);
+  }
+
+  .replies :global(.reply.is-picked) {
+    background: var(--st-brand-soft);
+    border-style: solid;
+    border-color: var(--st-brand);
+  }
+
+  .replies :global(.replay) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 999px;
+  }
+
+  .composer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 16px;
+  }
+
+  .composer-hint {
+    flex: 1;
+    min-height: 34px;
+    padding: 8px 14px;
+    font-size: 12.5px;
+    color: #a3a9b8;
+    border: 1px solid #dcdfe7;
+    border-radius: 999px;
+  }
+
+  .send {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    color: #fff;
+    background: var(--st-brand);
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    transition: transform 0.15s, opacity 0.15s;
+  }
+
+  .send:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .send:not(:disabled) {
+    animation: send-pulse 1.4s ease-out infinite;
+  }
+
+  .send:not(:disabled):hover {
+    transform: scale(1.08);
+  }
+
+  @keyframes send-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(94, 87, 166, 0.5); }
+    100% { box-shadow: 0 0 0 10px rgba(94, 87, 166, 0); }
+  }
+
+  /* ---------- side panel ---------- */
+  .side-kicker {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 6px;
+    font-family: var(--st-mono);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--st-brand);
+  }
+
+  .side-sub {
+    margin: 0 0 18px;
+    font-size: 15px;
+    line-height: 1.6;
+    color: #555;
+  }
+
+  .slots,
+  .told {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .slot {
+    display: flex;
+    gap: 12px;
+    padding: 14px 16px;
+    list-style: none;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1.5px dashed #cfcbe6;
+    border-radius: 16px;
+    transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
+  }
+
+  .slot-ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    color: var(--st-muted);
+    background: #f1f0f7;
+    border-radius: 10px;
+    transition: color 0.3s, background 0.3s;
+  }
+
+  .slot-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .slot-label {
+    font-size: 12.5px;
+    color: var(--st-muted);
+  }
+
+  .slot-known {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    color: var(--st-ink);
+  }
+
+  .slot-known em {
+    padding: 1px 7px;
+    font-size: 11px;
+    font-style: normal;
+    color: var(--st-muted);
+    background: #f1f2f6;
+    border-radius: 999px;
+  }
+
+  .slot-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 15px;
+    color: #b5b8c6;
+    font-style: italic;
+  }
+
+  .slot.is-asking {
+    border-color: var(--st-brand);
+    background: #fff;
+    box-shadow: 0 0 0 4px var(--st-brand-soft);
+  }
+
+  .slot.is-asking .slot-value::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: var(--st-brand);
+    border-radius: 50%;
+    animation: blink 1s infinite;
+  }
+
+  .slot.is-filled {
+    background: #fff;
+    border-style: solid;
+    border-color: transparent;
+    box-shadow: 0 6px 18px rgba(20, 33, 61, 0.06);
+  }
+
+  .slot.is-filled .slot-ico {
+    color: var(--st-brand);
+    background: var(--st-brand-soft);
+  }
+
+  .slot.is-filled .slot-value {
+    font-style: normal;
+    font-weight: 500;
+    color: var(--st-ink);
+    animation: msg-in 0.4s ease;
+  }
+
+  .slot.is-filled .slot-value :global(svg) {
+    color: var(--st-calm);
+  }
+
+  @keyframes blink {
+    50% { opacity: 0.2; }
+  }
+
+  .handoff {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 12px 16px;
+    font-size: 14px;
+    color: var(--st-muted);
+    text-decoration: none;
+    border: 1.5px dashed #d9d6e8;
+    border-radius: 14px;
+    transition: all 0.3s;
+  }
+
+  .handoff:hover {
+    color: var(--st-brand);
+    text-decoration: none;
+    border-color: var(--st-brand);
+  }
+
+  .h-done,
+  .handoff.is-on .h-wait {
+    display: none;
+  }
+
+  .handoff.is-on .h-done {
+    display: inline;
+  }
+
+  .h-arrow {
+    display: grid;
+    flex: none;
+    transform: rotate(90deg);
+    transition: transform 0.2s;
+  }
+
+  .handoff.is-on {
+    font-weight: 600;
+    color: #fff;
+    background: var(--st-brand);
+    border-style: solid;
+    border-color: var(--st-brand);
+    box-shadow: 0 8px 20px rgba(94, 87, 166, 0.25);
+  }
+
+  .handoff.is-on:hover {
+    color: #fff;
+    filter: brightness(1.08);
+  }
+
+  .handoff.is-on:hover .h-arrow {
+    transform: rotate(90deg) translateX(3px);
+  }
+
+  /* evening */
+  .why {
+    min-height: 236px;
+    margin-bottom: 26px;
+  }
+
+  .why :global(.why-empty) {
+    display: grid;
+    place-items: center;
+    height: 220px;
+    margin: 0;
+    font-size: 14px;
+    color: var(--st-muted);
+    border: 1.5px dashed #d9d6e8;
+    border-radius: 18px;
+  }
+
+  .why :global(.why-card) {
+    --tone: var(--st-brand);
+    padding: 18px 20px;
+    background: #fff;
+    border-radius: 18px;
+    border-top: 4px solid var(--tone);
+    box-shadow: 0 10px 28px rgba(20, 33, 61, 0.07);
+  }
+
+  .why :global(.why-card.is-new) {
+    animation: msg-in 0.4s ease;
+  }
+
+  .why :global(.tone-stress) { --tone: var(--st-stress); }
+  .why :global(.tone-calm) { --tone: var(--st-calm); }
+  .why :global(.tone-unsure) { --tone: #6b7388; }
+  .why :global(.tone-quiet) { --tone: var(--st-amber); }
+
+  .why :global(.why-head) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .why :global(.why-kind) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--st-ink-soft);
+  }
+
+  .why :global(.why-label) {
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #fff;
+    background: var(--tone);
+    border-radius: 999px;
+  }
+
+  .why :global(h4) {
+    margin: 0 0 8px;
+    font-size: 17px;
+    color: var(--st-ink);
+  }
+
+  .why :global(p) {
+    margin: 8px 0 10px;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--st-ink-soft);
+  }
+
+  .why :global(.spark) {
+    display: block;
+    width: 100%;
+    height: 70px;
+  }
+
+  .why :global(.why-plans) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .why :global(.why-plans li) {
+    display: flex;
+    gap: 8px;
+    list-style: none;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--st-ink-soft);
+  }
+
+  .why :global(.why-plans svg) {
+    flex: none;
+    margin-top: 3px;
+    color: var(--st-brand);
+  }
+
+  .why :global(.why-plans b) {
+    font-weight: 600;
+    color: var(--st-ink);
+  }
+
+  .why :global(.evidence) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .why :global(.evidence span) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+    color: var(--st-ink-soft);
+    background: #f4f5f8;
+    border-radius: 999px;
+  }
+
+  .told-kicker {
+    margin-bottom: 10px;
+  }
+
+  .told-row {
+    --tone: var(--st-muted);
+    display: grid;
+    grid-template-columns: 150px 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    list-style: none;
+    border: 1.5px dashed #d9d6e8;
+    border-radius: 12px;
+    transition: all 0.3s;
+  }
+
+  .told-time {
+    font-family: var(--st-mono);
+    font-size: 12px;
+    color: var(--st-muted);
+  }
+
+  .told-value {
+    font-size: 14px;
+    font-style: italic;
+    color: #b5b8c6;
+  }
+
+  .told-row.is-asking {
+    border-color: var(--st-brand);
+    background: #fff;
+  }
+
+  .told-row.is-filled {
+    background: #fff;
+    border-style: solid;
+    border-color: transparent;
+    border-left: 4px solid var(--tone);
+  }
+
+  .told-row.is-filled .told-value {
+    font-style: normal;
+    font-weight: 500;
+    color: var(--st-ink);
+  }
+
+  .told-row[data-tone='stress'] { --tone: var(--st-stress); }
+  .told-row[data-tone='calm'] { --tone: var(--st-calm); }
+  .told-row[data-tone='unsure'] { --tone: #6b7388; }
+
+  @media (max-width: 900px) {
+    .cc,
+    .cc-evening {
+      grid-template-columns: 1fr;
+    }
+
+    .cc-phone,
+    .cc-evening .cc-phone {
+      order: 0;
+      width: 100%;
+      max-width: 360px;
+      margin: 0 auto;
+    }
+
+    .screen {
+      height: 520px;
+    }
+
+    .why {
+      min-height: 0;
+    }
+
+    .why :global(.why-empty) {
+      height: 120px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .told-row {
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .send:not(:disabled) {
+      animation: none;
+    }
+  }
+</style>

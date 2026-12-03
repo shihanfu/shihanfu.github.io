@@ -1,0 +1,1067 @@
+---
+// Custom long-form page body for the StressTalk paper (rendered by research/[slug].astro).
+// It follows Alex through one day: morning chat → what the watch sees → evening chat.
+import CheckinChat from './CheckinChat.astro';
+import DayChart from './DayChart.astro';
+import Findings from './Findings.astro';
+import HowItWorks from './HowItWorks.astro';
+import { icon } from './icons';
+
+interface Props {
+  tldr?: string;
+  abstract: string;
+  image: string;
+  imageAlt: string;
+}
+
+const { tldr, abstract, image, imageAlt } = Astro.props;
+
+
+// ---- "Everyone's normal is different": two people, one cutoff vs. personal thresholds
+const noise = (x: number, s: number) => Math.sin(x * 11 + s) * 0.5 + Math.sin(x * 27 + s * 2.1) * 0.3 + Math.sin(x * 61 + s * 3.7) * 0.2;
+const g = (x: number, mu: number, sd: number) => Math.exp(-((x - mu) ** 2) / (2 * sd * sd));
+const people = [
+  { name: 'Alex', f: (x: number) => 0.24 + 0.04 * noise(x, 1) + 0.37 * g(x, 0.62, 0.025), own: 0.5 },
+  { name: 'Sam', f: (x: number) => 0.5 + 0.06 * noise(x, 4) + 0.13 * (g(x, 0.12, 0.02) + g(x, 0.47, 0.02) + g(x, 0.83, 0.02)) + 0.36 * g(x, 0.3, 0.025), own: 0.78 },
+];
+const FIXED = 0.64;
+const TW = 300;
+const TH = 56;
+const ty = (v: number) => 4 + (1 - v) * (TH - 8);
+const linePath = (f: (x: number) => number) =>
+  Array.from({ length: 301 }, (_, i) => `${i ? 'L' : 'M'}${i},${ty(f(i / 300)).toFixed(1)}`).join('');
+const flagged = (f: (x: number) => number, thr: number) => {
+  const out: [number, number][] = [];
+  let start = -1;
+  for (let i = 0; i <= 300; i++) {
+    const on = f(i / 300) > thr;
+    if (on && start < 0) start = i;
+    if ((!on || i === 300) && start >= 0) {
+      out.push([start - 4, i + 4]);
+      start = -1;
+    }
+  }
+  return out;
+};
+const rows = people.map((p) => ({
+  ...p,
+  path: linePath(p.f),
+  fixed: flagged(p.f, FIXED),
+  personal: flagged(p.f, p.own),
+}));
+
+// ---- "Not every spike gets a question"
+const pick = [
+  { name: 'Uncertain', tone: 'unsure', total: 2, asked: 2, rule: 'always asked' },
+  { name: 'Likely stressed', tone: 'stress', total: 4, asked: 2, rule: 'about half' },
+  { name: 'Likely not stressed', tone: 'calm', total: 5, asked: 1, rule: 'about 1 in 5' },
+];
+
+---
+
+<div class="st">
+  <nav class="st-nav" aria-label="On this page">
+    <a href="#how">How it works</a>
+    <a href="#morning">Morning</a>
+    <a href="#day">The day</a>
+    <a href="#evening">Evening</a>
+    <a href="#behind">Behind the scenes</a>
+    <a href="#findings">Findings</a>
+    <a href="#experts">Experts</a>
+    <a href="#cite">Cite</a>
+  </nav>
+
+  <figure class="teaser">
+    <img src={`/assets/papers/${image}`} alt={imageAlt} />
+    <figcaption>StressTalk at a glance: a morning check-in, passive sensing and AI sensemaking during the day, and an evening check-in about the moments that matter.</figcaption>
+  </figure>
+
+  {tldr && (
+    <p class="tldr"><span>TL;DR</span>{tldr}</p>
+  )}
+
+  <section id="how" class="block">
+    <p class="kicker">How it works</p>
+    <HowItWorks />
+  </section>
+
+  <section id="morning" class="block">
+    <p class="kicker"><Fragment set:html={icon('sun', 14)} />9:00 AM · Step 1</p>
+    <h2>Morning check-in</h2>
+    <p class="lede">Be Alex for a minute. Pick a reply and tap send. StressTalk keeps a few notes about the day ahead.</p>
+    <CheckinChat which="morning" />
+  </section>
+
+  <section id="day" class="block">
+    <p class="kicker"><Fragment set:html={icon('watch', 14)} />During the day · Steps 2–3</p>
+    <h2>What the watch sees, and what AI infers</h2>
+    <p class="lede">
+      Three moments cross Alex’s personal threshold (red dashes). There is also a long stretch with no spikes at all
+      (amber). AI agents combine the signal with places and the morning chat to work out what was going on.
+    </p>
+    <DayChart />
+  </section>
+
+  <section id="evening" class="block">
+    <p class="kicker"><Fragment set:html={icon('moon', 14)} />8:30 PM · Step 4</p>
+    <h2>Evening check-in</h2>
+    <p class="lede">StressTalk turns those guesses into questions. Alex’s answers become the stress report.</p>
+    <CheckinChat which="evening" />
+  </section>
+
+  <section id="behind" class="block">
+    <p class="kicker">Behind the scenes</p>
+    <h2>A few design choices</h2>
+    <div class="hood">
+      <div class="hood-card" data-thresh data-mode="personal">
+        <h3>Everyone’s “normal” is different</h3>
+        <div class="seg" role="tablist" aria-label="Threshold type">
+          <button type="button" data-mode-btn="fixed">One cutoff for everyone</button>
+          <button type="button" data-mode-btn="personal" class="on">A threshold per person</button>
+        </div>
+        <div class="people">
+          {rows.map((r) => (
+            <div class="person">
+              <span class="person-name">{r.name}</span>
+              <svg viewBox={`0 0 ${TW} ${TH}`} preserveAspectRatio="none" aria-hidden="true">
+                <g class="m-fixed">
+                  {r.fixed.map(([a, b]) => <rect class="flag" x={a} y="1" width={b - a} height={TH - 2} rx="4" />)}
+                  <line class="cut" x1="0" x2={TW} y1={ty(FIXED)} y2={ty(FIXED)} />
+                </g>
+                <g class="m-personal">
+                  {r.personal.map(([a, b]) => <rect class="flag" x={a} y="1" width={b - a} height={TH - 2} rx="4" />)}
+                  <line class="cut" x1="0" x2={TW} y1={ty(r.own)} y2={ty(r.own)} />
+                </g>
+                <path class="sig" d={r.path} />
+              </svg>
+            </div>
+          ))}
+        </div>
+        <p class="m-fixed-text">With one cutoff, Sam gets flagged all day, while Alex’s one real spike slips under the line.</p>
+        <p class="m-personal-text">Each person’s threshold comes from their own past week of scores, so the flags land on the moments that stand out <em>for them</em>.</p>
+      </div>
+
+      <div class="hood-card">
+        <h3>Not every spike gets a question</h3>
+        <p>Asking about everything would be exhausting. On a busy day, StressTalk picks by how sure the AI is.</p>
+        <div class="picks">
+          {pick.map((p) => (
+            <div class={`pick tone-${p.tone}`}>
+              <span class="pick-name">{p.name}</span>
+              <span class="pick-dots">
+                {Array.from({ length: p.total }, (_, i) => (
+                  <i class={i < p.asked ? 'asked' : ''} set:html={i < p.asked ? icon('check', 11) : ''} />
+                ))}
+              </span>
+              <span class="pick-rule">{p.rule}</span>
+            </div>
+          ))}
+        </div>
+        <p class="pick-total"><Fragment set:html={icon('moon', 14)} />5 questions tonight · never more than 6 a day</p>
+      </div>
+
+      <div class="hood-card">
+        <h3>Calm on the watch isn’t always calm inside</h3>
+        <svg class="quiet-viz" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true">
+          <rect x="70" y="3" width="160" height="64" rx="8" class="qbox" />
+          <path class="sig" d="M0 50 C20 46 35 52 50 47 S62 18 68 22 S78 48 90 49 S120 46 140 50 S175 47 200 49 S222 51 232 48 S250 20 258 24 S270 46 300 48" />
+        </svg>
+        <div class="rules">
+          <span><Fragment set:html={icon('clock', 14)} />90+ minutes</span>
+          <span><Fragment set:html={icon('pin', 14)} />Same place</span>
+          <span><Fragment set:html={icon('heart', 14)} />No spikes</span>
+        </div>
+        <p>StressTalk asks about these “quiet periods” too. In the study, people often said they <em>were</em> stressed during them.</p>
+      </div>
+
+      <div class="hood-card">
+        <h3>AI that knows Alex’s routine</h3>
+        <div class="flow">
+          <div class="flow-in">
+            <span><Fragment set:html={icon('calendar', 14)} />Calendar</span>
+            <span><Fragment set:html={icon('pin', 14)} />Known places</span>
+            <span><Fragment set:html={icon('sun', 14)} />Morning chat</span>
+            <span><Fragment set:html={icon('history', 14)} />Past answers</span>
+          </div>
+          <span class="flow-arrow" set:html={icon('arrow', 18)} />
+          <div class="flow-ai">
+            <span set:html={icon('agents', 24)} />
+            <b>AI agents</b>
+            <small>built on GLOSS</small>
+          </div>
+          <span class="flow-arrow" set:html={icon('arrow', 18)} />
+          <div class="flow-out">
+            <span class="lab tone-stress">Likely stressed</span>
+            <span class="lab tone-calm">Likely not stressed</span>
+            <span class="lab tone-unsure">Uncertain</span>
+          </div>
+        </div>
+        <p>One agent learns Alex’s context, another uses Alex’s past answers to judge each spike.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ask" class="block">
+    <p class="kicker">Why conversation</p>
+    <h2>Two ways to ask about the same moment</h2>
+    <div class="compare">
+      <div class="cmp cmp-ema">
+        <div class="cmp-head">
+          <span class="cmp-tag">Survey (EMA)</span>
+          <span class="cmp-freq">6× a day</span>
+        </div>
+        <p class="cmp-q">How stressed are you right now?</p>
+        <div class="likert" role="img" aria-label="A 1 to 5 rating scale">
+          {[1, 2, 3, 4, 5].map((n) => <span class={n === 3 ? 'on' : ''}>{n}</span>)}
+        </div>
+        <div class="likert-ends"><span>Not at all</span><span>Extremely</span></div>
+        <p class="cmp-foot">Quick, but a number leaves out the story.</p>
+      </div>
+      <div class="cmp cmp-st">
+        <div class="cmp-head">
+          <span class="cmp-tag">StressTalk</span>
+          <span class="cmp-freq">2× a day</span>
+        </div>
+        <p class="cmp-q">Around 2:35 PM, it looks like you were in the lab, around your presentation. What happened, and how did you feel?</p>
+        <div class="cmp-reply">I was wrapping up, feeling pretty anxious waiting for the Q&amp;A. A bit stressful, honestly.</div>
+        <p class="cmp-foot">People answer in their own words, with cues that help them remember.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="findings" class="block">
+    <p class="kicker">6 weeks · 21 people</p>
+    <h2>What we found</h2>
+    <p class="lede">Everyone used both StressTalk and a standard survey (EMA) for three weeks each.</p>
+
+    <div class="pref" data-pref>
+      <div class="pref-dots" aria-hidden="true">
+        {Array.from({ length: 21 }, (_, i) => <span class={i < 15 ? 'yes' : ''} style={`--i:${i}`}></span>)}
+      </div>
+      <div class="pref-text">
+        <strong><span data-count>15</span> of 21</strong>
+        <p>preferred StressTalk for long-term reporting, even though it took more time and effort.</p>
+      </div>
+    </div>
+
+    <Findings />
+
+    <p class="takeaway">Sensing finds the moments. Conversation fills in the meaning.</p>
+  </section>
+
+  <details class="abstract">
+    <summary>Abstract</summary>
+    <p>{abstract}</p>
+  </details>
+</div>
+
+<script>
+  // Threshold toggle
+  document.querySelectorAll<HTMLElement>('[data-thresh]').forEach((card) => {
+    card.querySelectorAll<HTMLButtonElement>('[data-mode-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        card.dataset.mode = b.dataset.modeBtn!;
+        card.querySelectorAll('[data-mode-btn]').forEach((x) => x.classList.toggle('on', x === b));
+      }),
+    );
+  });
+
+  // Preference dots count up when they scroll into view
+  const pref = document.querySelector<HTMLElement>('[data-pref]');
+  if (pref && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        pref.classList.add('is-in');
+        const counter = pref.querySelector<HTMLElement>('[data-count]')!;
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        let n = 0;
+        const id = setInterval(() => {
+          counter.textContent = String(++n);
+          if (n >= 15) clearInterval(id);
+        }, 55);
+      },
+      { threshold: 0.4 },
+    );
+    io.observe(pref);
+  } else {
+    pref?.classList.add('is-in');
+  }
+
+  // Section nav: sit right under the site header and highlight the section in view
+  {
+    const nav = document.querySelector<HTMLElement>('.st-nav');
+    if (nav) {
+      const header = document.querySelector<HTMLElement>('header');
+      const setHdr = () => {
+        const h = header && getComputedStyle(header).position === 'sticky' ? header.offsetHeight : 0;
+        document.documentElement.style.setProperty('--st-hdr', `${h}px`);
+      };
+      setHdr();
+      window.addEventListener('resize', setHdr);
+
+      const links = [...nav.querySelectorAll<HTMLAnchorElement>('a')];
+      const targets = links.map((a) => document.querySelector<HTMLElement>(a.hash)).filter(Boolean) as HTMLElement[];
+      let current = '';
+      const update = () => {
+        const line = Math.max((header?.offsetHeight ?? 0) + nav.offsetHeight + 40, innerHeight * 0.35);
+        let id = '';
+        for (const t of targets) if (t.getBoundingClientRect().top <= line) id = t.id;
+        if (id === current) return;
+        current = id;
+        links.forEach((a) => {
+          const on = a.hash === `#${id}`;
+          a.classList.toggle('is-on', on);
+          if (on) {
+            a.setAttribute('aria-current', 'true');
+            nav.scrollTo({ left: a.offsetLeft - nav.clientWidth / 2 + a.offsetWidth / 2, behavior: 'smooth' });
+          } else a.removeAttribute('aria-current');
+        });
+      };
+      let raf = 0;
+      window.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); }, { passive: true });
+      update();
+    }
+  }
+</script>
+
+<style>
+  .st {
+    --st-brand: #5e57a6;
+    --st-brand-2: #8a7fd6;
+    --st-brand-soft: #efedfb;
+    --st-ink: #1f2537;
+    --st-ink-soft: #4b5468;
+    --st-muted: #8a91a3;
+    --st-stress: #e5484d;
+    --st-calm: #2a7a5e;
+    --st-amber: #c97a12;
+    --st-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  }
+
+  .st :global(.ico) {
+    flex: none;
+  }
+
+  /* The site sets overflow-x: hidden on html/body, which disables sticky.
+     clip hides sideways overflow the same way without breaking it. */
+  :global(html:has(.st-nav)),
+  :global(html:has(.st-nav) body) {
+    overflow-x: clip;
+  }
+
+  :global(html:has(.st-nav)) {
+    /* Base.astro already adds scroll-margin-top to every [id]; this adds room for the sticky header */
+    scroll-padding-top: calc(var(--st-hdr, 85px) - 10px);
+  }
+
+  .st-nav {
+    position: sticky;
+    top: calc(var(--st-hdr, 85px) + 10px);
+    z-index: 20;
+    display: flex;
+    gap: 4px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 36px;
+    padding: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid #e3ded7;
+    border-radius: 999px;
+    box-shadow: 0 6px 24px rgba(20, 33, 61, 0.08);
+  }
+
+  .st-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .st-nav a {
+    flex: none;
+    padding: 8px 16px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--st-ink-soft);
+    text-decoration: none;
+    border-radius: 999px;
+    transition: color 0.15s, background 0.15s;
+  }
+
+  .st-nav a:hover {
+    color: var(--st-brand);
+    background: var(--st-brand-soft);
+  }
+
+  .st-nav a.is-on {
+    color: #fff;
+    background: var(--st-brand);
+  }
+
+  .tldr {
+    margin-bottom: 64px;
+    padding: 22px 26px;
+    font-size: 18px;
+    line-height: 1.6;
+    color: #333;
+    background: #fbfaf8;
+    border: 1px solid #d6d1ca;
+    border-radius: 16px;
+  }
+
+  .tldr span {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: var(--st-brand);
+  }
+
+  .block {
+    margin-bottom: 96px;
+  }
+
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    font-family: var(--st-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--st-brand);
+  }
+
+  .block > h2 {
+    margin: 0 0 12px;
+    font-size: clamp(26px, 3vw, 34px);
+    line-height: 1.2;
+    color: #333;
+  }
+
+  .lede {
+    max-width: 680px;
+    margin: 0 0 30px;
+    font-size: 17px;
+    line-height: 1.7;
+    color: #555;
+  }
+
+
+
+
+
+
+
+
+
+
+
+  /* ---------- behind the scenes ---------- */
+  .hood {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+
+  .hood-card {
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    background: #fff;
+    border-radius: 20px;
+  }
+
+  .hood-card h3 {
+    margin: 0 0 14px;
+    font-size: 18px;
+    color: #333;
+  }
+
+  .hood-card p {
+    margin: 14px 0 0;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: #555;
+  }
+
+  .hood-card > p:first-of-type:not([class]) {
+    margin-top: 0;
+    margin-bottom: 14px;
+  }
+
+  /* threshold toggle */
+  .seg {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 3px;
+    margin-bottom: 14px;
+    background: #f1f2f6;
+    border-radius: 999px;
+  }
+
+  .seg button {
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--st-ink-soft);
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .seg button.on {
+    color: #fff;
+    background: var(--st-brand);
+  }
+
+  .people {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .person {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .person-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--st-ink-soft);
+  }
+
+  .person svg {
+    width: 100%;
+    height: 56px;
+    background: #fafafc;
+    border-radius: 8px;
+  }
+
+  .person svg * {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .sig {
+    fill: none;
+    stroke: var(--st-brand);
+    stroke-width: 1.8;
+  }
+
+  .cut {
+    stroke: var(--st-stress);
+    stroke-dasharray: 4 3;
+    stroke-opacity: 0.8;
+  }
+
+  .flag {
+    fill: rgba(229, 72, 77, 0.1);
+    stroke: var(--st-stress);
+    stroke-dasharray: 3 2;
+    stroke-width: 1.2;
+  }
+
+  [data-thresh] .m-fixed,
+  [data-thresh] .m-fixed-text,
+  [data-thresh][data-mode='fixed'] .m-personal,
+  [data-thresh][data-mode='fixed'] .m-personal-text {
+    display: none;
+  }
+
+  [data-thresh][data-mode='fixed'] .m-fixed {
+    display: inline;
+  }
+
+  [data-thresh][data-mode='fixed'] .m-fixed-text {
+    display: block;
+  }
+
+  /* picking questions */
+  .picks {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pick {
+    --c: #6b7388;
+    display: grid;
+    grid-template-columns: 140px 1fr auto;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pick.tone-stress { --c: var(--st-stress); }
+  .pick.tone-calm { --c: var(--st-calm); }
+
+  .pick-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c);
+  }
+
+  .pick-dots {
+    display: flex;
+    gap: 5px;
+  }
+
+  .pick-dots i {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    color: #fff;
+    border: 1.5px dashed color-mix(in srgb, var(--c) 60%, transparent);
+    border-radius: 50%;
+  }
+
+  .pick-dots i.asked {
+    background: var(--c);
+    border: 1.5px solid var(--c);
+  }
+
+  .pick-rule {
+    font-size: 12px;
+    color: var(--st-muted);
+  }
+
+  .hood-card .pick-total {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: auto;
+    padding-top: 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--st-brand);
+  }
+
+  /* quiet periods */
+  .quiet-viz {
+    width: 100%;
+    height: 70px;
+    background: #fafafc;
+    border-radius: 10px;
+  }
+
+  .quiet-viz * {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .qbox {
+    fill: rgba(201, 122, 18, 0.08);
+    stroke: var(--st-amber);
+    stroke-dasharray: 5 3;
+    stroke-width: 1.5;
+  }
+
+  .rules {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .rules span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    font-size: 13px;
+    color: var(--st-amber);
+    background: #fdf3e3;
+    border-radius: 999px;
+  }
+
+  /* personalization flow */
+  .flow {
+    display: grid;
+    grid-template-columns: 1fr auto auto auto 1fr;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .flow-in,
+  .flow-out {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .flow-in span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    font-size: 12.5px;
+    color: var(--st-ink-soft);
+    background: #f4f5f8;
+    border-radius: 8px;
+  }
+
+  .flow-arrow {
+    color: var(--st-brand-2);
+  }
+
+  .flow-ai {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 12px 10px;
+    color: var(--st-brand);
+    background: var(--st-brand-soft);
+    border-radius: 14px;
+    text-align: center;
+  }
+
+  .flow-ai b {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .flow-ai small {
+    font-size: 11px;
+    color: var(--st-muted);
+  }
+
+  .lab {
+    --c: #6b7388;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--c);
+    background: color-mix(in srgb, var(--c) 11%, #fff);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .lab.tone-stress { --c: var(--st-stress); }
+  .lab.tone-calm { --c: var(--st-calm); }
+
+  .teaser {
+    margin: 0 0 28px;
+    padding: 24px;
+    background: #fff;
+    border-radius: 20px;
+  }
+
+  .teaser img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .teaser figcaption {
+    margin-top: 12px;
+    font-size: 14px;
+    color: #666;
+  }
+
+  /* ---------- compare ---------- */
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 16px;
+  }
+
+  .cmp {
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    background: #fff;
+    border-radius: 20px;
+  }
+
+  .cmp-st {
+    background: linear-gradient(160deg, #fff 40%, var(--st-brand-soft));
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--st-brand) 30%, transparent);
+  }
+
+  .cmp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+
+  .cmp-tag {
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #555;
+    background: #f1f1f4;
+    border-radius: 999px;
+  }
+
+  .cmp-st .cmp-tag {
+    color: #fff;
+    background: var(--st-brand);
+  }
+
+  .cmp-freq {
+    font-family: var(--st-mono);
+    font-size: 12px;
+    color: var(--st-muted);
+  }
+
+  .cmp-q {
+    margin: 0 0 16px;
+    font-size: 18px;
+    line-height: 1.5;
+    color: #333;
+  }
+
+  .likert {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .likert span {
+    display: grid;
+    place-items: center;
+    flex: 1;
+    max-width: 48px;
+    aspect-ratio: 1;
+    font-size: 15px;
+    color: #666;
+    border: 1.5px solid #dcdce3;
+    border-radius: 50%;
+  }
+
+  .likert span.on {
+    color: #fff;
+    background: #555;
+    border-color: #555;
+  }
+
+  .likert-ends {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--st-muted);
+  }
+
+  .cmp-reply {
+    align-self: flex-end;
+    max-width: 88%;
+    padding: 12px 16px;
+    font-size: 15px;
+    line-height: 1.5;
+    color: #fff;
+    background: var(--st-brand);
+    border-radius: 18px 18px 5px 18px;
+  }
+
+  .cmp-foot {
+    margin: auto 0 0;
+    padding-top: 18px;
+    font-size: 14px;
+    color: #666;
+  }
+
+  /* ---------- findings ---------- */
+  .pref {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 32px;
+    margin-bottom: 16px;
+    padding: 28px 30px;
+    background: #fff;
+    border-radius: 22px;
+  }
+
+  .pref-dots {
+    display: grid;
+    grid-template-columns: repeat(7, 22px);
+    gap: 8px;
+  }
+
+  .pref-dots span {
+    width: 22px;
+    height: 22px;
+    background: #e9e7f2;
+    border-radius: 50%;
+    transform: scale(0.6);
+    opacity: 0.5;
+    transition: transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.3s, opacity 0.3s;
+    transition-delay: calc(var(--i) * 45ms);
+  }
+
+  .pref.is-in .pref-dots span {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  .pref.is-in .pref-dots span.yes {
+    background: var(--st-brand);
+  }
+
+  .pref-text strong {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 40px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--st-brand);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pref-text p {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.6;
+    color: #555;
+  }
+
+  .finds {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+
+  .find {
+    padding: 22px;
+    background: #fff;
+    border-radius: 18px;
+  }
+
+  .find-ico {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--st-brand);
+    background: var(--st-brand-soft);
+    border-radius: 11px;
+  }
+
+  .find h3 {
+    margin: 12px 0 8px;
+    font-size: 17px;
+    line-height: 1.35;
+    color: #333;
+  }
+
+  .find p {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: #555;
+  }
+
+  .takeaway {
+    margin: 36px 0 0;
+    padding-left: 18px;
+    font-size: 21px;
+    line-height: 1.5;
+    color: #333;
+    border-left: 3px solid var(--st-brand);
+  }
+
+  .abstract {
+    padding: 18px 0;
+    border-top: 1px solid #e2ddd6;
+    border-bottom: 1px solid #e2ddd6;
+  }
+
+  .abstract summary {
+    font-size: 17px;
+    color: #333;
+    cursor: pointer;
+  }
+
+  .abstract p {
+    margin-top: 14px;
+    font-size: 16px;
+    line-height: 1.7;
+    color: #555;
+  }
+
+  @media (max-width: 960px) {
+
+
+    .hood,
+    .finds {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .st-nav {
+      margin-left: -4px;
+      margin-right: -4px;
+    }
+
+    .st-nav a {
+      padding: 7px 13px;
+      font-size: 14px;
+    }
+
+    .block {
+      margin-bottom: 72px;
+    }
+
+    .compare {
+      grid-template-columns: 1fr;
+    }
+
+    .pref {
+      grid-template-columns: 1fr;
+      gap: 20px;
+      padding: 22px;
+    }
+
+    .teaser {
+      padding: 12px;
+    }
+
+    .flow {
+      grid-template-columns: 1fr;
+      justify-items: start;
+    }
+
+    .flow-in,
+    .flow-out {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+
+    .flow-arrow {
+      transform: rotate(90deg);
+    }
+  }
+
+  @media (max-width: 480px) {
+
+    .pick {
+      grid-template-columns: 1fr auto;
+    }
+
+    .pick-name {
+      grid-column: 1 / -1;
+    }
+
+    .pref-dots {
+      grid-template-columns: repeat(7, 1fr);
+    }
+
+    .pref-dots span {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+    }
+  }
+</style>
